@@ -101,10 +101,23 @@ class UserCommands(commands.Cog):
     @commands.command(name="setvoicechannel")
     @commands.has_guild_permissions(manage_channels=True)
     async def set_voice_channel(self, ctx, link: str):
-        # Проверяем, что ссылка хотя бы немного похожа на Discord voice link
-        if "discord.com/channels/" not in link:
-            await ctx.send("❌ Похоже, это не ссылка на голосовой канал.\n"
-                           "Формат должен быть: `https://discord.com/channels/<server_id>/<channel_id>`")
+
+        # Разрешённые форматы:
+        valid_prefixes = [
+            "https://discord.gg/",
+            "http://discord.gg/",
+            "https://www.discord.gg/",
+            "https://discord.com/invite/",
+        ]
+
+        # Проверяем, начинается ли ссылка с разрешённых вариантов
+        if not any(link.startswith(prefix) for prefix in valid_prefixes):
+            await ctx.send(
+                "❌ Это не похоже на корректную Discord-приглашение.\n"
+                "Примеры правильных ссылок:\n"
+                "`https://discord.gg/abc123`\n"
+                "`https://discord.com/invite/abc123`"
+            )
             return
 
         voice_channel_links[ctx.guild.id] = link
