@@ -2,11 +2,15 @@
 
 import disnake
 from disnake.ext import commands
+import json
+import re
 
-# Глобальные переменные можно оставить, но лучше хранить в основном боте
+
+with open("censored_words.json", "r", encoding="utf-8") as f:
+    CENSORED_WORDS = json.load(f)["words"]
 auto_role_store = {}
-CENSORED_WORDS = ['Хуй', 'хани', 'ханни']
 ping_role_store = {}
+voice_channel_links = {}  # guild.id -> URL
 
 class UserCommands(commands.Cog):
     def __init__(self, bot: commands.Bot):
@@ -48,12 +52,23 @@ class UserCommands(commands.Cog):
     async def on_message(self, message: disnake.Message):
         if message.author.bot:
             return
-        for content in message.content.split():
-            for censored_word in CENSORED_WORDS:
-                if content.lower() == censored_word.lower():
+
+        text = message.content.lower()
+
+        # Удаляем символы которые используются для обхода фильтра
+        cleaned = re.sub(r"[^а-яa-z0-9]+", "", text)
+
+        for bad in CENSORED_WORDS:
+            if bad in cleaned:
+                try:
                     await message.delete()
-                    await message.channel.send(f"{message.author.mention} фу такие слова писать!")
-                    return
+                    await message.channel.send(
+                        f"{message.author.mention}, избегайте нецензурной лексики!",
+                        delete_after=5
+                    )
+                except disnake.Forbidden:
+                    pass
+                return
 
     @commands.command(name="set_system_channel")
     @commands.has_guild_permissions(manage_guild=True)
@@ -83,6 +98,17 @@ class UserCommands(commands.Cog):
         ping_role_store[ctx.guild.id] = role.id
         await ctx.send(f"🔔 Роль для пинга при опросе установлена: {role.mention}")
 
+    @commands.command(name="setvoicechannel")
+    @commands.has_guild_permissions(manage_channels=True)
+    async def set_voice_channel(self, ctx, link: str):
+        # Проверяем, что ссылка хотя бы немного похожа на Discord voice link
+        if "discord.com/channels/" not in link:
+            await ctx.send("❌ Похоже, это не ссылка на голосовой канал.\n"
+                           "Формат должен быть: `https://discord.com/channels/<server_id>/<channel_id>`")
+            return
+
+        voice_channel_links[ctx.guild.id] = link
+        await ctx.send(f"✅ Ссылка на голосовой канал сохранена:\n{link}")
 
     @commands.command()
     @commands.has_guild_permissions(kick_members=True)

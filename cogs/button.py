@@ -1,21 +1,19 @@
 import disnake
 from disnake.ext import commands
 
-from cogs import main
-  # <-- правильно импортируем модуль
+from .main import ping_role_store, voice_channel_links
 
-VOICE_LINK = "https://discord.gg/Qt5MV3s2tD"
 
 class Confirm(disnake.ui.View):
-    def __init__(self, timeout: float = 10.0):
+    def __init__(self, guild_id: int, timeout: float = 10.0):
         super().__init__(timeout=timeout)
+        self.guild_id = guild_id
         self.users = {}           # user_id -> True/False
         self.interactions = {}    # user_id -> interaction
         self.message: disnake.Message | None = None
 
     @disnake.ui.button(label="Confirm", style=disnake.ButtonStyle.green)
     async def confirm(self, button: disnake.ui.Button, inter: disnake.MessageInteraction):
-        # сохраняем выбор
         self.users[inter.author.id] = True
         self.interactions[inter.author.id] = inter
 
@@ -35,33 +33,39 @@ class Confirm(disnake.ui.View):
 
     async def on_timeout(self):
         """Срабатывает автоматически, когда время заканчивается."""
-
         # отключаем кнопки
         for child in self.children:
             child.disabled = True
 
-        # обновляем сообщение с отключёнными кнопками
+        # обновляем сообщение
         if self.message:
             await self.message.edit(
                 content="⏰ Время вышло! Кнопки больше недоступны.",
                 view=self
             )
 
-        # отправляем результаты всем, кто нажал Confirm
+        # получаем ссылку
+        voice_link = (voice_channel_links.get(self.guild_id, None))
+
         for uid, value in self.users.items():
             if not value:
-                continue  # Skip Cancel
+                continue
 
             inter = self.interactions.get(uid)
             if not inter:
                 continue
 
             try:
-                await inter.followup.send(
-                    f"🎮 Вы подтвердили участие!\n"
-                    f"👉 Ваша ссылка: **{VOICE_LINK}**",
-                    ephemeral=True
-                )
+                if voice_link:
+                    await inter.followup.send(
+                        f"🎮 Вы подтвердили участие!\n👉 Ваша ссылка: **{voice_link}**",
+                        ephemeral=True
+                    )
+                else:
+                    await inter.followup.send(
+                        "⚠️ Организатор не указал ссылку на голосовой канал.",
+                        ephemeral=True
+                    )
             except:
                 pass
 
@@ -70,7 +74,7 @@ class PartyCog(commands.Cog):
 
     @commands.command(name="party")
     async def ask_party(self, ctx):
-        role_id = main.ping_role_store.get(ctx.guild.id)
+        role_id = ping_role_store.get(ctx.guild.id)
 
         if role_id is None:
             await ctx.send(
@@ -84,14 +88,13 @@ class PartyCog(commands.Cog):
             await ctx.send("❌ Указанная роль больше не существует!")
             return
 
-        # пингуем роль
+        # отправляем пинг
         await ctx.send(role.mention)
 
         # создаём View
-        view = Confirm(timeout=10.0)
+        view = Confirm(guild_id=ctx.guild.id, timeout=10.0)
         msg = await ctx.send("Приглашение на совместную игру:", view=view)
 
-        # сохраняем сообщение в View
         view.message = msg
 
 

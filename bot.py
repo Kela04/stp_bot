@@ -5,7 +5,7 @@ from disnake.ext import commands
 
 load_dotenv()
 
-bot = commands.Bot(command_prefix="!", help_command = None, intents = disnake.Intents.all(), test_guilds=[1421486317535100940])
+bot = commands.Bot(command_prefix="!", help_command = None, intents = disnake.Intents.all())
 token = os.getenv('DISCORD_TOKEN')
 
 @bot.event
