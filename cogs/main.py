@@ -10,6 +10,7 @@ with open("censored_words.json", "r", encoding="utf-8") as f:
     CENSORED_WORDS = json.load(f)["words"]
 auto_role_store = {}
 ping_role_store = {}
+mute_role_store = {}
 voice_channel_links = {}  # guild.id -> URL
 
 class UserCommands(commands.Cog):
@@ -98,6 +99,61 @@ class UserCommands(commands.Cog):
         ping_role_store[ctx.guild.id] = role.id
         await ctx.send(f"🔔 Роль для пинга при опросе установлена: {role.mention}")
 
+    @commands.command(name="createmuterole")
+    @commands.has_guild_permissions(manage_roles=True)
+    async def create_mute_role(self, ctx):
+        guild = ctx.guild
+
+        # Проверяем, не создана ли уже роль
+        for role in guild.roles:
+            if role.name.lower() == "muted":
+                await ctx.send(f"❌ Роль **Muted** уже существует: {role.mention}\n"
+                               f"Если хотите использовать её — выполните: `!setmuterole @Muted`")
+                return
+
+        # Проверяем права бота
+        if not guild.me.guild_permissions.manage_roles:
+            await ctx.send("❌ У меня нет прав на создание ролей!")
+            return
+
+        try:
+            # Создаём роль
+            mute_role = await guild.create_role(
+                name="Muted",
+                permissions=disnake.Permissions(send_messages=False, speak=False),
+                reason="Создание роли для мута"
+            )
+
+            # Ограничиваем отправку сообщений в каждом канале
+            for channel in guild.channels:
+                try:
+                    await channel.set_permissions(mute_role, send_messages=False, speak=False)
+                except disnake.Forbidden:
+                    pass  # Некоторые каналы могут быть недоступны — игнорируем
+                except disnake.HTTPException:
+                    pass
+
+            # Сохраняем роль в конфиг
+            mute_role_store[guild.id] = mute_role.id
+
+            await ctx.send(
+                f"✅ Роль **Muted** успешно создана и назначена для мута!\n"
+                f"Используемая роль: {mute_role.mention}"
+            )
+
+        except Exception as e:
+            await ctx.send(f"❌ Ошибка при создании роли: `{e}`")
+
+    @commands.command(name="setmuterole")
+    @commands.has_guild_permissions(manage_roles=True)
+    async def set_mute_role(self, ctx, role: disnake.Role):
+        if role >= ctx.guild.me.top_role:
+            await ctx.send("❌ Я не могу управлять этой ролью — она выше моей!")
+            return
+
+        mute_role_store[ctx.guild.id] = role.id
+        await ctx.send(f"🔇 Роль мута успешно установлена: {role.mention}")
+
     @commands.command(name="setvoicechannel")
     @commands.has_guild_permissions(manage_channels=True)
     async def set_voice_channel(self, ctx, link: str):
@@ -109,16 +165,6 @@ class UserCommands(commands.Cog):
             "https://www.discord.gg/",
             "https://discord.com/invite/",
         ]
-
-        # Проверяем, начинается ли ссылка с разрешённых вариантов
-        if not any(link.startswith(prefix) for prefix in valid_prefixes):
-            await ctx.send(
-                "❌ Это не похоже на корректную Discord-приглашение.\n"
-                "Примеры правильных ссылок:\n"
-                "`https://discord.gg/abc123`\n"
-                "`https://discord.com/invite/abc123`"
-            )
-            return
 
         voice_channel_links[ctx.guild.id] = link
         await ctx.send(f"✅ Ссылка на голосовой канал сохранена:\n{link}")
@@ -144,9 +190,16 @@ class UserCommands(commands.Cog):
             await ctx.send("❌ У меня нет прав для управления ролями!")
             return
 
-        role = ctx.guild.get_role(1422545935719862272)
+        role_id = mute_role_store.get(ctx.guild.id)
+
+        if role_id is None:
+            await ctx.send("❌ Вы не указали роль мута!\nИспользуйте: `!setmuterole @роль`")
+            return
+
+        role = ctx.guild.get_role(role_id)
         if role is None:
-            await ctx.send("❌ Роль мута не найдена!")
+            await ctx.send("❌ Указанная роль мута не существует!")
+            mute_role_store.pop(ctx.guild.id, None)
             return
 
         if role in member.roles:
@@ -187,9 +240,16 @@ class UserCommands(commands.Cog):
             await ctx.send("❌ У меня нет прав для управления ролями!")
             return
 
-        role = ctx.guild.get_role(1422545935719862272)
+        role_id = mute_role_store.get(ctx.guild.id)
+
+        if role_id is None:
+            await ctx.send("❌ Вы не указали роль мута!\nИспользуйте: `!setmuterole @роль`")
+            return
+
+        role = ctx.guild.get_role(role_id)
         if role is None:
-            await ctx.send("❌ Роль мута не найдена!")
+            await ctx.send("❌ Указанная роль мута не существует!")
+            mute_role_store.pop(ctx.guild.id, None)
             return
 
         if role not in member.roles:
